@@ -12,8 +12,8 @@
     "postinstall": "node node_modules/electron/install.js"
   },
   "devDependencies": {
-    "electron": "^39.2.1",
-    "electron-builder": "^26.15.7"
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "in.bizkit.nothingisland",
@@ -41,5 +41,10 @@
   },
   "allowScripts": {
     "electron": true
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.2",
+    "tar": "^8.0.5",
+    "minimatch@>=7.0.0": "^11.0.10"
   }
 }
