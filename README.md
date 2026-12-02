@@ -2,7 +2,7 @@
 
 **Built by Amith / Zevox**
 
-> **Want the lowest RAM?** Use **`lite/`**. It's the same island as a ~150 KB native app with one process and roughly 15–30 MB of RAM, and it doesn't need Node.js. Just double-click `lite/build.bat`.
+> `lite/` holds an experimental native WinForms edition. It hasn't been built or tested yet ([#16](https://github.com/amitheffect/nothing-island-win/issues/16)), so use the main app.
 
 A black pill that lives at the top-centre of your screen, styled after Nothing OS
 (dot-matrix numbers, white / black / red tiles). Click it to open the control panel.
@@ -37,7 +37,7 @@ Shortcuts: **Ctrl + Alt + Space** opens/closes it. **Esc** closes. Tray icon (bo
 *Show island*, *Start with Windows* and *Quit*.
 
 ## Run it
-Needs Windows 10/11 and [Node.js LTS](https://nodejs.org).
+Needs Windows 10/11 and [Node.js LTS](https://nodejs.org) (22 or newer).
 
 ```
 npm install
@@ -68,7 +68,7 @@ npm run dist
 - **Fullscreen**: the island hides automatically and comes back when you leave fullscreen. A finished timer still shows.
 
 ## Memory use
-- **Native engine:** on first launch the app compiles `bridge.cs` into a small helper (`NothingIslandEngine.exe` in your AppData) using the C# compiler that's built into Windows, so you don't need to install anything. It replaces the PowerShell helper, which was the biggest memory user. If compiling fails, it uses PowerShell automatically, and `engine\build-error.log` explains why.
+- **Native engine:** on first launch the app compiles `bridge.cs` into a small helper (`NothingIslandEngine.exe` in your AppData) using the C# compiler that's built into Windows, so you don't need to install anything. The Wi-Fi, sound-output and Bluetooth pickers (`devices.cs`) are built into a separate `NothingIslandDevices.dll`, so a problem there only affects the pickers. The native engine replaces the PowerShell helper, which was the biggest memory user. If compiling fails, it uses PowerShell automatically, and `engine\build-error.log` explains why. The tray menu shows which engine is running.
 - **Low-memory mode** (on by default): no separate GPU process, one renderer, no disk cache, limited JavaScript memory, and media-key and other unused Chromium services turned off.
 - **While collapsed and idle:** about once a minute the app asks Windows to page out memory it isn't using. Hidden parts of the panel aren't drawn, album art is kept as a tiny 96px copy, the alarm's audio is released after it rings, and system checks slow down when you're not touching it.
 - **Tray menu:** *Use native engine* and *Low-memory mode* can be switched off if anything misbehaves. If the island ever shows a black box instead of a transparent background, turn off low-memory mode.
@@ -82,8 +82,22 @@ npm run dist
 - **JOIN** only opens a link that is in one of your calendar events and points to Meet, Zoom, Teams, Webex, Whereby or Jitsi.
 - Your secret calendar link is encrypted with Windows (DPAPI) in `settings.json`, never stored as plain text. The download has a 20 s timeout and a 10 MB limit, and only accepts https.
 - PowerShell, netsh and rundll32 are started from their full `C:\Windows\System32` paths, so a fake `powershell.exe` in another folder can't be picked up.
-- After `npm install`, run `npm audit`. Warnings that come only from `electron-builder` (the tool that builds the .exe) don't ship inside the app.
+- The app has no runtime npm dependencies, only Electron. `npm audit` should report 0 vulnerabilities: vulnerable packages that the build tool pulls in are pinned to fixed versions in `package.json`. Dependabot and CodeQL watch the repo.
+- Found a security problem? Please report it privately. See [SECURITY.md](SECURITY.md).
 
 ## Mic / camera dot not showing?
 Right-click the tray icon → **Copy mic/camera diagnostics**, then paste the result to whoever is helping you.
 The mic is detected from Windows' live audio sessions. The camera is detected from Windows' privacy usage records (the same data behind *Settings → Privacy → Camera → Recent activity*).
+
+## Known limits
+- Windows 10/11 only for now. macOS / Linux are tracked in [#15](https://github.com/amitheffect/nothing-island-win/issues/15).
+- The island always sits on the primary monitor ([#12](https://github.com/amitheffect/nothing-island-win/issues/12)).
+- Brightness only works on built-in screens ([#13](https://github.com/amitheffect/nothing-island-win/issues/13)).
+- Bluetooth devices can't be connected from the island, so tapping one opens Settings ([#14](https://github.com/amitheffect/nothing-island-win/issues/14)).
+- There's no installer yet. Run it from source ([#9](https://github.com/amitheffect/nothing-island-win/issues/9)).
+
+## Contributing
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to run it, where things live and the rules that matter.
+
+## License
+[MIT](LICENSE) © Amith / Zevox

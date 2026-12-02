@@ -25,6 +25,12 @@ body:
     attributes:
       label: Nothing Island version / commit
       placeholder: "v1.1.0 or the commit hash"
+  - type: input
+    id: engine
+    attributes:
+      label: Engine
+      description: Right-click the tray icon; the menu shows "Engine: …". If it says PowerShell (fallback) or "pickers unavailable", please paste %APPDATA%\Nothing Island\engine\build-error.log below.
+      placeholder: "Native (low memory)"
   - type: textarea
     id: diag
     attributes:
