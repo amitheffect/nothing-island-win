@@ -11,7 +11,7 @@ npm install
 npm start
 ```
 
-Or double-click `start.bat`. The first run installs everything.
+Or double-click `start.bat`. The first run installs everything. (Users get the installer from Releases; see the README.)
 
 - **UI only:** open `renderer/index.html` in a browser. A mock API (`mockApi()` in `renderer/app.js`) fakes
   all the system data, so you can work on the UI on any OS. Check every view: panel, Settings, Wi-Fi,

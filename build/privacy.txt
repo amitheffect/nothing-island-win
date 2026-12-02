@@ -1,0 +1,38 @@
+NOTHING ISLAND - PRIVACY POLICY
+Effective 2 December 2026
+
+Nothing Island is a free, open-source app by Amith (Zevox). It is built to keep everything on your PC. There are no accounts, no ads, no analytics and no tracking, and we run no servers. We never receive any of your data.
+
+WHAT THE APP READS ON YOUR PC
+While it runs, the app reads the following from Windows to show it on the island. It is used on the spot and is never sent anywhere.
+- The song or video that is playing (title, artist, app, cover art).
+- Volume, output devices, screen brightness, dark mode and battery.
+- Wi-Fi networks in range and your saved ones, for the Wi-Fi picker. On newer Windows versions, Windows only lists nearby networks to apps that have location access. Nothing Island does not read your location.
+- Your paired Bluetooth devices.
+- Which apps are using your microphone or camera (the privacy dot).
+- Your Windows notification history, read-only, to show new notifications on the island.
+- Whether a full-screen app is in front (to hide the island).
+- How long you have been at the PC today, for optional break reminders.
+
+WHAT THE APP STORES ON YOUR PC
+Only in %APPDATA%\Nothing Island on this PC:
+- Your settings. Your calendar link is encrypted with Windows (DPAPI).
+- Your own calendar events and marked days.
+- Today's screen-time total (it resets every day).
+- A small helper program that the app builds on first launch with the C# compiler included in Windows.
+Wi-Fi passwords you type are handed straight to Windows, which saves them like any other network. Nothing Island never writes them to disk or logs.
+
+WHEN THE APP USES THE INTERNET
+Only in these cases:
+1. Your calendar link, if you add one. The app downloads it from the address you gave (Google, Outlook or similar) about every 5 minutes, over HTTPS only, without cookies. Remove the link in Settings to stop it.
+2. Meeting links, only when you click Join. They open in your web browser, and only for known meeting services.
+The app has no automatic updates and sends no usage statistics or crash reports.
+
+DIAGNOSTICS
+"Copy mic/camera diagnostics" in the tray menu copies a report (device names, apps using the mic or camera, Windows version) to your clipboard. It is only created when you click it.
+
+DELETING YOUR DATA
+Uninstall Nothing Island from Settings > Apps and choose to remove your settings and data, or delete the folder %APPDATA%\Nothing Island yourself.
+
+CHANGES AND CONTACT
+Changes are published in PRIVACY.md on GitHub with a new effective date. Questions: https://github.com/amitheffect/nothing-island-win/issues

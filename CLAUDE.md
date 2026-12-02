@@ -10,7 +10,12 @@ Open source on GitHub: `amitheffect/nothing-island-win`. **Built by Amith / Zevo
 - `start.bat` (or `npm start`) — first run does `npm install`. Windows only.
 - Newer npm blocks dependency install scripts; `package.json` has `allowScripts: { electron: true }` and a
   `postinstall` that runs Electron's download, and `start.bat` repairs a missing `electron.exe`.
-- `npm run dist` → NSIS installer + portable exe via electron-builder (not yet tested — issue: installer).
+- `npm run dist` → `dist/Nothing-Island-Setup-<v>.exe` (assisted NSIS: welcome → MIT license → privacy policy →
+  just me / everyone → folder → options: Start with Windows, desktop shortcut → finish) + `Nothing-Island-<v>-portable.exe`.
+  Installer pages live in `build/installer.nsh`; makensis runs with `-WX`, so any NSIS warning fails the build.
+  Silent test: `Setup.exe /S /currentuser /D=<dir>`, uninstall with `"Uninstall Nothing Island.exe" /S _?=<dir>`.
+- Release: push tag `vX.Y.Z` (= package.json version) → `.github/workflows/release.yml` builds on windows-latest and
+  publishes both exes + `SHA256SUMS.txt`. Not code-signed yet (SmartScreen warns).
 - The C# engine is compiled on first launch into `%APPDATA%\Nothing Island\engine\` by Windows' own
   `csc.exe` as two builds: `bridge.cs` → `NothingIslandEngine.exe`, `devices.cs` → `NothingIslandDevices.dll`
   (loaded by the exe via reflection on first picker call, so a broken `devices.cs` only disables the pickers).
@@ -28,6 +33,8 @@ Open source on GitHub: `amitheffect/nothing-island-win`. **Built by Amith / Zevo
 | `devices.cs` | Wi-Fi list/connect (Native Wifi API), audio outputs (IPolicyConfig), paired Bluetooth (WinRT). Built into its own DLL and called from bridge.cs through `DevLib.Call` (reflection, no compile-time reference); loaded by `Add-Type -Path` in the PowerShell fallback |
 | `bridge.ps1` | PowerShell fallback engine with the same commands |
 | `calendar.js` | ICS parser (TZ, RRULE, EXDATE, RECURRENCE-ID) |
+| `build/` | installer resources: `icon.ico`/`icon.png`, `installerSidebar.bmp` (164×314), `installerHeader.bmp` (150×57), `privacy.txt` (ASCII, shown in the installer), `installer.nsh` |
+| `PRIVACY.md` | privacy policy — keep it and `build/privacy.txt` in step with what the app reads, stores and fetches |
 | `lite/` | stale native WinForms edition, never compiled |
 | `LICENSE`, `CONTRIBUTING.md`, `SECURITY.md`, `.github/` | MIT licence, contributor guide, security policy, issue templates, Dependabot, CodeQL workflow |
 
@@ -49,6 +56,9 @@ Open source on GitHub: `amitheffect/nothing-island-win`. **Built by Amith / Zevo
   there (`S.software`), and repaint after animations; stale paint caused the "missing buttons" bug.
 - **Panel** is 680 px wide, 4 rows (`grid-template-areas` in `style.css`); window is 740×500.
 - **RAM matters** to the users: avoid new timers/polling; reuse the adaptive fast/slow polls.
+- **App ID** `com.zevox.nothingisland` (`APP_ID` in main.js = `build.appId`) is also the Run-key value name for
+  Start with Windows, shared with the installer. Never brand anything Bizkit: this is Amith's standalone project.
+- **Privacy**: a new network call or new data read/stored must be added to `PRIVACY.md` and `build/privacy.txt`.
 
 ## Testing
 
@@ -75,7 +85,8 @@ Open source on GitHub: `amitheffect/nothing-island-win`. **Built by Amith / Zevo
 ## Open work (GitHub issues)
 
 Done: #3, #4, #5 (`102cdfd`), #6 security triage, #7 devices DLL, #11 open-source basics. #8 is closed on
-GitHub (check whether the hotkey warning was actually built). Next: #9 installer + release workflow
-(icon, appId → Zevox; `electron-builder --win --dir` already packages fine), #10 auto-start path.
+GitHub (check whether the hotkey warning was actually built). #23 security audit fixes. #9 installer + release
+workflow and #10 auto-start path are built; still open for #9: first tagged release, testing on clean Win 10/11 PCs,
+code signing or shipping the engine pre-compiled (SmartScreen / antivirus).
 Backlog: #12 monitor choice, #13 DDC/CI brightness, #14 Bluetooth connect, #15 macOS/Linux, #16 Lite
 edition. Check `gh issue list` for the current state.

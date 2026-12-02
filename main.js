@@ -10,13 +10,15 @@ const readline = require('readline');
 const WIN_W = 740;
 const WIN_H = 500;
 const HOTKEY = 'CommandOrControl+Alt+Space';
+const APP_ID = 'com.zevox.nothingisland';   // = build.appId in package.json
+const LOGIN_NAME = APP_ID;                  // Run-key value name (also used by the installer)
 
 let win = null;
 let tray = null;
 let bridge = null;
 let quitting = false;
 let bridgeInfo = null;
-let settings = { style: 'island', calendarUrl: '', autoHide: true, lowMemory: true, engine: 'native', screenEvery: 1 };   // 'island' (floating) | 'notch' (docked to the top edge)
+let settings = { startAtLogin: null, style: 'island', calendarUrl: '', autoHide: true, lowMemory: true, engine: 'native', screenEvery: 1 };   // 'island' (floating) | 'notch' (docked to the top edge)
 let userHidden = false;   // hidden from the tray menu
 let autoHidden = false;   // hidden because a fullscreen app is in front
 let seq = 0;
@@ -66,6 +68,7 @@ function loadSettings() {
   settings.lowMemory = raw.lowMemory !== false;
   settings.engine = raw.engine === 'powershell' ? 'powershell' : 'native';
   settings.screenEvery = [0, 1, 2, 3].includes(raw.screenEvery) ? raw.screenEvery : 1;
+  settings.startAtLogin = typeof raw.startAtLogin === 'boolean' ? raw.startAtLogin : null;
   settings.calendarUrl = '';
   try {
     if (typeof raw.calendarUrlEnc === 'string' && safeStorage.isEncryptionAvailable()) {
@@ -77,7 +80,7 @@ function loadSettings() {
   } catch { settings.calendarUrl = ''; }
 }
 function saveSettings() {
-  const out = { style: settings.style, autoHide: settings.autoHide, lowMemory: settings.lowMemory, engine: settings.engine, screenEvery: settings.screenEvery };
+  const out = { startAtLogin: settings.startAtLogin, style: settings.style, autoHide: settings.autoHide, lowMemory: settings.lowMemory, engine: settings.engine, screenEvery: settings.screenEvery };
   // Never write the secret link in plain text: without encryption it is simply left out (it won't
   // survive a restart), but the rest is still saved, which also removes an old plain-text copy.
   if (settings.calendarUrl && safeStorage.isEncryptionAvailable()) {
@@ -544,7 +547,7 @@ function buildTrayMenu() {
     },
     {
       label: 'Start with Windows', type: 'checkbox', checked: login,
-      click: (item) => app.setLoginItemSettings({ ...loginOpts(), openAtLogin: item.checked }),
+      click: (item) => setStartWithWindows(item.checked),
     },
     {
       label: 'Copy mic/camera diagnostics', click: async () => {
@@ -582,10 +585,29 @@ function engineLabel() {
   return '…';
 }
 
+// "Start with Windows" = a value under HKCU\...\Run. The installer (build/installer.nsh) writes the
+// same value name, so the tray tick shows its choice too.
 function loginOpts() {
-  return app.isPackaged
-    ? { path: process.execPath, args: [] }
-    : { path: process.execPath, args: [app.getAppPath()] };
+  // portable .exe: electron-builder unpacks it to a temp folder on every run, so point at the .exe itself
+  const portable = process.env.PORTABLE_EXECUTABLE_FILE;
+  if (app.isPackaged) return { name: LOGIN_NAME, path: portable || process.execPath, args: [] };
+  return { name: LOGIN_NAME, path: process.execPath, args: [app.getAppPath()] };
+}
+function setStartWithWindows(on) {
+  app.setLoginItemSettings({ ...loginOpts(), openAtLogin: on });
+  settings.startAtLogin = on;
+  saveSettings();
+}
+// Issue #10: if you turned "Start with Windows" on and the app has since moved (another folder, a
+// new copy of the portable exe), the saved entry points at the old place and silently does nothing.
+// Re-register it with the current path on every launch. Not for the installed app: there the
+// installer's "Start with Windows" choice decides, and the path doesn't change.
+function repairStartWithWindows() {
+  if (process.platform !== 'win32' || settings.startAtLogin !== true) return;
+  if (app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE) return;
+  try {
+    if (!app.getLoginItemSettings(loginOpts()).openAtLogin) app.setLoginItemSettings({ ...loginOpts(), openAtLogin: true });
+  } catch {}
 }
 
 // ------------------------------------------------------------------ IPC
@@ -828,10 +850,11 @@ const trimTimer = setInterval(trimMemory, 60000);
 
 // ------------------------------------------------------------------ lifecycle
 app.whenReady().then(() => {
-  if (process.platform === 'win32') app.setAppUserModelId('com.zevox.nothingisland');
+  if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   session.defaultSession.setPermissionCheckHandler(() => false);
   loadSettings();
+  repairStartWithWindows();
   loadLocalCal();
   startScreenTime();
   startBridge();

@@ -36,20 +36,41 @@ Two styles: **Island** (floating pill, like iPhone's Dynamic Island) and **Notch
 Shortcuts: **Ctrl + Alt + Space** opens/closes it. **Esc** closes. Tray icon (bottom-right) has
 *Show island*, *Start with Windows* and *Quit*.
 
-## Run it
-Needs Windows 10/11 and [Node.js LTS](https://nodejs.org) (22 or newer).
+## Install
+Needs Windows 10 or 11 (64-bit). No Node.js or other downloads needed.
+
+1. Download **`Nothing-Island-Setup-<version>.exe`** from the [latest release](https://github.com/amitheffect/nothing-island-win/releases/latest).
+   Each release also lists SHA-256 checksums in `SHA256SUMS.txt`.
+2. Run it. The installer shows the license and the [privacy policy](PRIVACY.md), lets you install just for
+   yourself (no admin needed) or for everyone, and asks whether to **start with Windows** and add a desktop shortcut.
+3. The island appears at the top of your screen. The first launch takes a few extra seconds while it builds its
+   small helper with the C# compiler that comes with Windows.
+
+The installer isn't code-signed yet, so Windows SmartScreen may say *"Windows protected your PC"*. Click
+**More info → Run anyway** (only for a file you downloaded from the releases page above).
+
+**Portable:** `Nothing-Island-<version>-portable.exe` runs without installing. Put it somewhere permanent before you
+turn on *Start with Windows*.
+
+**Uninstall:** Windows **Settings → Apps → Installed apps → Nothing Island → Uninstall**. It asks whether to also
+delete your settings and data (`%APPDATA%Nothing Island`).
+
+## Run from source (developers)
+Needs [Node.js](https://nodejs.org) 22 or newer.
 
 ```
 npm install
 npm start
 ```
-…or just double-click `start.bat`. It installs on first run, starts the island and closes its own window straight away.
-After that you can use **`Nothing Island.vbs`**, which starts it with no window at all. It's good for a desktop shortcut. You can also turn on *Start with Windows* from the tray.
+…or double-click `start.bat`, which installs on first run and starts the island without leaving a window open.
+`Nothing Island.vbs` starts it with no window at all.
 
-Build an .exe (portable + installer, output in `dist/`):
+Build the installer and the portable exe (output in `dist/`):
 ```
 npm run dist
 ```
+Pushing a tag such as `v1.2.0` (it must match `version` in `package.json`) builds both on GitHub Actions and
+publishes them as a release with checksums.
 
 ## How it works
 - `main.js` — Electron window: frameless, transparent, always-on-top, click-through except over the island.
@@ -73,6 +94,9 @@ npm run dist
 - **While collapsed and idle:** about once a minute the app asks Windows to page out memory it isn't using. Hidden parts of the panel aren't drawn, album art is kept as a tiny 96px copy, the alarm's audio is released after it rings, and system checks slow down when you're not touching it.
 - **Tray menu:** *Use native engine* and *Low-memory mode* can be switched off if anything misbehaves. If the island ever shows a black box instead of a transparent background, turn off low-memory mode.
 
+## Privacy
+Everything stays on your PC: no accounts, ads, analytics or tracking. The only internet use is your own calendar link (if you add one) and meeting links you click. Details: [PRIVACY.md](PRIVACY.md).
+
 ## Security
 - The UI runs sandboxed with context isolation, no Node access and a strict Content-Security-Policy. It can't navigate, open windows or request permissions.
 - The UI can only ask for a fixed list of system actions, and every value is checked: volume 0–100, Wi-Fi/Bluetooth On/Off, Windows Settings pages only.
@@ -94,7 +118,7 @@ The mic is detected from Windows' live audio sessions. The camera is detected fr
 - The island always sits on the primary monitor ([#12](https://github.com/amitheffect/nothing-island-win/issues/12)).
 - Brightness only works on built-in screens ([#13](https://github.com/amitheffect/nothing-island-win/issues/13)).
 - Bluetooth devices can't be connected from the island, so tapping one opens Settings ([#14](https://github.com/amitheffect/nothing-island-win/issues/14)).
-- There's no installer yet. Run it from source ([#9](https://github.com/amitheffect/nothing-island-win/issues/9)).
+- The installer isn't code-signed yet, so SmartScreen warns on first run ([#9](https://github.com/amitheffect/nothing-island-win/issues/9)).
 
 ## Contributing
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how to run it, where things live and the rules that matter.
