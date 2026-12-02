@@ -9,3 +9,5 @@ lite/build.log
 settings.json
 .env
 brag-output*/
+# local tool installers that are not part of the project
+install.cmd

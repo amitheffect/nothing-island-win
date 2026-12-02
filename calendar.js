@@ -24,8 +24,14 @@ function validTz(tz) {
   if (!tz) return null;
   tz = tz.replace(/^"|"$/g, '');
   if (WIN_TZ[tz]) return WIN_TZ[tz];
-  try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return tz; } catch { return null; }
+  // building an Intl formatter is slow, and every date in a feed names its zone: check each name once
+  if (tzCache.has(tz)) return tzCache.get(tz);
+  let ok = null;
+  try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); ok = tz; } catch {}
+  if (tzCache.size < 500) tzCache.set(tz, ok);
+  return ok;
 }
+const tzCache = new Map();
 
 const fmtCache = new Map();
 function offsetAt(tz, ms) {
@@ -112,7 +118,12 @@ function addDays(c, n) {
 }
 function weekday(c) { return new Date(Date.UTC(c.y, c.mo, c.d)).getUTCDay(); }
 
-function expand(ev, from, to) {
+// Total occurrences one parse may visit across ALL events, so a huge or hostile feed (thousands of
+// old recurring events) can't hang the main process. Normal feeds use a tiny fraction of this.
+const EXPAND_BUDGET = 50000;
+const DAY_MS = 86400e3;
+
+function expand(ev, from, to, budget) {
   const out = [];
   const { start, dur, rrule, exdates, overridden } = ev;
   const push = (ms) => {
@@ -132,6 +143,7 @@ function expand(ev, from, to) {
   let n = 0;
   const visit = (c) => {
     // returns false to stop
+    if (--budget.left < 0) return false;
     const ms = toMs(c, start.kind, start.tz);
     if (ms < start.ms) return true;
     n++;
@@ -141,13 +153,16 @@ function expand(ev, from, to) {
   };
 
   const LIMIT = 20000;
+  // Without COUNT, occurrences before the window don't matter: jump straight to a little before it
+  // (two periods of slack for time zones / DST) instead of walking every day since DTSTART.
+  const skip = (period) => count === Infinity ? Math.max(0, Math.floor((from - dur - start.ms) / period) - 2) : 0;
   if (freq === 'DAILY') {
-    for (let i = 0; i < LIMIT; i++) if (!visit(addDays(start.c, i * interval))) break;
+    for (let i = skip(interval * DAY_MS); i < LIMIT; i++) if (!visit(addDays(start.c, i * interval))) break;
   } else if (freq === 'WEEKLY') {
     const byday = (r.BYDAY ? r.BYDAY.split(',').map((d) => DAYS[d.slice(-2)]).filter((d) => d !== undefined) : [weekday(start.c)])
       .map((d) => (d + 6) % 7).sort((a, b) => a - b); // Monday = 0
     const weekStart = addDays(start.c, -((weekday(start.c) + 6) % 7));
-    outer: for (let w = 0; w < LIMIT; w++) {
+    outer: for (let w = skip(interval * 7 * DAY_MS); w < LIMIT; w++) {
       for (const d of byday) if (!visit(addDays(weekStart, w * interval * 7 + d))) break outer;
     }
   } else if (freq === 'MONTHLY') {
@@ -228,9 +243,11 @@ function eventsBetween(text, from, to, opts = {}) {
   }
 
   const out = [];
+  const budget = { left: EXPAND_BUDGET };
   for (const ev of events) {
+    if (budget.left <= 0) break;
     ev.overridden = (!ev.isOverride && overrides.get(ev.uid)) || new Set();
-    for (const o of expand(ev, from, to)) {
+    for (const o of expand(ev, from, to, budget)) {
       out.push({ id: `${ev.uid}@${o.start}`, title: ev.title, start: o.start, end: o.end, url: ev.url, allDay: ev.allDay });
     }
   }

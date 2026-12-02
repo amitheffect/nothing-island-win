@@ -78,9 +78,10 @@ function loadSettings() {
 }
 function saveSettings() {
   const out = { style: settings.style, autoHide: settings.autoHide, lowMemory: settings.lowMemory, engine: settings.engine, screenEvery: settings.screenEvery };
-  if (settings.calendarUrl) {
-    if (safeStorage.isEncryptionAvailable()) out.calendarUrlEnc = safeStorage.encryptString(settings.calendarUrl).toString('base64');
-    else return; // never write the secret link in plain text; it just won't survive a restart
+  // Never write the secret link in plain text: without encryption it is simply left out (it won't
+  // survive a restart), but the rest is still saved, which also removes an old plain-text copy.
+  if (settings.calendarUrl && safeStorage.isEncryptionAvailable()) {
+    out.calendarUrlEnc = safeStorage.encryptString(settings.calendarUrl).toString('base64');
   }
   try { fs.writeFileSync(settingsFile(), JSON.stringify(out, null, 2), { mode: 0o600 }); } catch {}
 }
@@ -194,18 +195,44 @@ function normaliseCalUrl(u) {
 }
 
 const MAX_ICS_BYTES = 10 * 1024 * 1024;
-async function readCapped(res, max) {
-  const reader = res.body.getReader();
-  const chunks = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > max) { reader.cancel(); throw new Error('Calendar file is too large'); }
-    chunks.push(Buffer.from(value));
-  }
-  return Buffer.concat(chunks).toString('utf8');
+const MAX_REDIRECTS = 5;
+// Downloads the calendar with every redirect checked BEFORE it is followed: https only, no
+// username/password, at most a few hops. (Automatic redirects would already have requested an
+// http:// or LAN address by the time we could look at the final URL; net.fetch's 'manual' mode
+// just fails, so this uses net.request, which asks before each hop.) No cookies are sent.
+function fetchCalendarText(url) {
+  return new Promise((resolve, reject) => {
+    let done = false, hops = 0, total = 0;
+    const chunks = [];
+    const req = net.request({ url, method: 'GET', redirect: 'manual', useSessionCookies: false });
+    const finish = (err, text) => {
+      if (done) return;
+      done = true;
+      clearTimeout(killer);
+      if (err) { try { req.abort(); } catch {} reject(err); } else resolve(text);
+    };
+    const killer = setTimeout(() => finish(new Error('Calendar took too long to respond')), 20000);
+    req.setHeader('User-Agent', 'NothingIsland/1.0');
+    req.on('redirect', (_status, _method, redirectUrl) => {
+      if (++hops > MAX_REDIRECTS) return finish(new Error('Calendar redirected too many times'));
+      try { normaliseCalUrl(redirectUrl); } catch { return finish(new Error('Calendar redirected to an insecure address')); }
+      try { req.followRedirect(); } catch (e) { finish(e); }
+    });
+    req.on('response', (res) => {
+      if (res.statusCode < 200 || res.statusCode > 299) return finish(new Error('HTTP ' + res.statusCode));
+      res.on('data', (c) => {
+        if (done) return;
+        total += c.length;
+        if (total > MAX_ICS_BYTES) return finish(new Error('Calendar file is too large'));
+        chunks.push(c);
+      });
+      res.on('end', () => finish(null, Buffer.concat(chunks).toString('utf8')));
+      res.on('error', (e) => finish(e));
+      res.on('aborted', () => finish(new Error('Calendar download was interrupted')));
+    });
+    req.on('error', (e) => finish(e));
+    req.end();
+  });
 }
 
 async function refreshCalendar() {
@@ -215,17 +242,7 @@ async function refreshCalendar() {
     icsText = ''; icsOk = false; icsError = null;
   } else {
     try {
-      const ctrl = new AbortController();
-      const killer = setTimeout(() => ctrl.abort(), 20000);
-      let text;
-      try {
-        const res = await net.fetch(settings.calendarUrl, {
-          headers: { 'User-Agent': 'NothingIsland/1.0' }, signal: ctrl.signal, credentials: 'omit',
-        });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        if (res.url && !res.url.startsWith('https://')) throw new Error('Calendar redirected to an insecure address');
-        text = await readCapped(res, MAX_ICS_BYTES);
-      } finally { clearTimeout(killer); }
+      const text = await fetchCalendarText(settings.calendarUrl);
       if (!text.includes('BEGIN:VCALENDAR')) throw new Error('Not a calendar (.ics) link');
       icsText = text; icsOk = true; icsError = null;
     } catch (e) {
