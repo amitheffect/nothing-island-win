@@ -57,7 +57,7 @@ Open source on GitHub: `amitheffect/nothing-island-win`. **Built by Amith / Zevo
 - **Panel** is 680 px wide, 4 rows (`grid-template-areas` in `style.css`); window is 740×500.
 - **RAM matters** to the users: avoid new timers/polling; reuse the adaptive fast/slow polls.
 - **App ID** `com.zevox.nothingisland` (`APP_ID` in main.js = `build.appId`) is also the Run-key value name for
-  Start with Windows, shared with the installer. Never brand anything Bizkit: this is Amith's standalone project.
+  Start with Windows, shared with the installer. Brand only as Amith / Zevox: this is Amith's standalone project.
 - **Privacy**: a new network call or new data read/stored must be added to `PRIVACY.md` and `build/privacy.txt`.
 
 ## Testing
