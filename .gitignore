@@ -1,13 +1,109 @@
+# =====================================================================================
+# Nothing Island - .gitignore (ALLOWLIST)
+#
+# How this works:
+#   1. Everything in the repo root is ignored by default.
+#   2. Only the files and folders listed under "EXCEPTIONS" are tracked.
+#   3. The "NEVER COMMIT" rules at the end apply everywhere, even inside allowed folders,
+#      and win over the exceptions (git uses the last matching rule).
+#
+# Adding a new top-level file or folder? Add a "!/name" line under EXCEPTIONS, then check:
+#     git status --ignored          what is ignored right now
+#     git check-ignore -v <path>    which rule ignores a file
+#     git ls-files -ci --exclude-standard   tracked files that these rules would ignore (must be empty)
+# =====================================================================================
+
+# ---- 1. ignore everything at the top level --------------------------------------------
+/*
+
+# ---- 2. EXCEPTIONS: what belongs in the repository ------------------------------------
+# app
+!/main.js
+!/preload.js
+!/calendar.js
+!/bridge.cs
+!/bridge.ps1
+!/devices.cs
+!/renderer/
+# npm
+!/package.json
+!/package-lock.json
+# installer resources (icon, installer art, privacy text, NSIS script)
+!/build/
+# launchers for running from source
+!/start.bat
+!/Nothing Island.vbs
+# experimental WinForms edition (sources only; its build output is blocked below)
+!/lite/
+# docs and project files
+!/README.md
+!/CONTRIBUTING.md
+!/SECURITY.md
+!/PRIVACY.md
+!/LICENSE
+!/CLAUDE.md
+!/preview.png
+!/.github/
+!/.gitignore
+!/.gitattributes
+!/.editorconfig
+
+# ---- 3. NEVER COMMIT (anywhere, overrides the exceptions) -------------------------------
+# build output: the installer, portable exe and the engine are built, never committed
 node_modules/
 dist/
 out/
-*.log
-# Lite build outputs (built on your PC by lite/build.bat)
-lite/NothingIsland.exe
+*.exe
+*.dll
+*.pdb
+*.obj
+*.msi
+*.blockmap
+*.asar
 lite/build.log
-# local settings / secrets
-settings.json
+
+# secrets: signing certificates, keys, tokens, env files
+*.pfx
+*.p12
+*.pem
+*.key
+*.cer
+*.crt
+*.snk
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
 .env
+.env.*
+.npmrc
+*.secret
+*secret*.json
+*credential*
+*.token
+
+# app data copied out of %APPDATA%\Nothing Island (calendar link, your events, usage)
+settings.json
+calendar-local.json
+screen-time.json
+*.db
+*.sqlite
+*.sqlite3
+
+# logs, crash dumps, temp files
+*.log
+*.dmp
+*.tmp
+*.bak
+*~
+
+# editors, OS and local tools
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+.claude/
 brag-output*/
-# local tool installers that are not part of the project
 install.cmd
