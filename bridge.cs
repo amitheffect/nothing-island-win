@@ -63,12 +63,19 @@ namespace NI {
     [PreserveSig] int s9(); [PreserveSig] int s10();
     [PreserveSig] int GetProcessId(out uint pid);
   }
-  [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorComObject { }
+  // MMDeviceEnumerator is a process-wide singleton shared with the device pickers (devices.cs). Create it by
+  // CLSID and cast to the interface; a [ComImport] wrapper class breaks with "Unable to cast ... ComObject"
+  // as soon as the pickers created it first.
+  static class AudioCom {
+    public static IMMDeviceEnumerator Enumerator() {
+      return (IMMDeviceEnumerator)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E"), true));
+    }
+  }
 
   public static class Audio {
     // flow: 0 = speakers (eRender), 1 = microphone (eCapture)
     static IAudioEndpointVolume Ep(int flow) {
-      var en = new MMDeviceEnumeratorComObject() as IMMDeviceEnumerator;
+      var en = AudioCom.Enumerator();
       IMMDevice dev = null;
       Marshal.ThrowExceptionForHR(en.GetDefaultAudioEndpoint(flow, 1, out dev));
       object o;
@@ -80,7 +87,7 @@ namespace NI {
     // Processes with an ACTIVE capture session on any microphone = apps using the mic right now.
     public static string[] MicApps() {
       var names = new System.Collections.Generic.List<string>();
-      var en = new MMDeviceEnumeratorComObject() as IMMDeviceEnumerator;
+      var en = AudioCom.Enumerator();
       IMMDeviceCollection col;
       if (en.EnumAudioEndpoints(1, 1, out col) != 0 || col == null) return names.ToArray();
       uint n; col.GetCount(out n);
@@ -116,7 +123,7 @@ namespace NI {
     public static string[] MicDebug() {
       var log = new System.Collections.Generic.List<string>();
       try {
-        var en = new MMDeviceEnumeratorComObject() as IMMDeviceEnumerator;
+        var en = AudioCom.Enumerator();
         if (en == null) { log.Add("enumerator cast failed"); return log.ToArray(); }
         IMMDeviceCollection col;
         int hr = en.EnumAudioEndpoints(1, 1, out col);
@@ -655,6 +662,37 @@ namespace NI {
     }
   }
 
+  // ======================================================================= device pickers
+  // Wi-Fi / sound output / Bluetooth pickers live in devices.cs, compiled into its own
+  // NothingIslandDevices.dll next to this exe. It is loaded on first use, so if it failed to build
+  // (or to load) on some PC only the pickers are unavailable: media, volume, toggles etc. keep working.
+  static class DevLib {
+    static Assembly asm;
+    static bool tried;
+    static string loadError = "not loaded";
+
+    static void Load() {
+      if (tried) return;
+      tried = true;
+      try {
+        string p = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "NothingIslandDevices.dll");
+        if (!File.Exists(p)) { loadError = "NothingIslandDevices.dll was not built (see engine/build-error.log)"; return; }
+        asm = Assembly.LoadFrom(p);
+      } catch (Exception e) { asm = null; loadError = e.Message; }
+    }
+
+    public static bool Available { get { Load(); return asm != null; } }
+
+    public static object Call(string type, string method, params object[] args) {
+      Load();
+      if (asm == null) throw new InvalidOperationException("Device pickers are unavailable: " + loadError);
+      Type t = asm.GetType("NI.Dev." + type, true);
+      MethodInfo m = t.GetMethod(method, BindingFlags.Public | BindingFlags.Static);
+      if (m == null) throw new MissingMethodException("NI.Dev." + type, method);
+      return m.Invoke(null, args);
+    }
+  }
+
   // ======================================================================= main loop
   public static class Program {
     static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 16 };
@@ -668,7 +706,7 @@ namespace NI {
       var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
 
       var hello = new Dictionary<string, object>();
-      hello["ready"] = true; hello["engine"] = "native"; hello["media"] = Media.Available; hello["radios"] = WinRT.Ok; hello["notifs"] = "uia";
+      hello["ready"] = true; hello["engine"] = "native"; hello["media"] = Media.Available; hello["radios"] = WinRT.Ok; hello["notifs"] = "uia"; hello["devices"] = DevLib.Available;
       Reply(0, true, hello, null);
       Mem.TrimSelf();
 
@@ -765,18 +803,20 @@ namespace NI {
         }
         case "diag": return Sys.Diag();
         // ---- pickers (devices.cs)
-        case "wifiList": return NI.Dev.Wifi.List();
-        case "wifiScan": NI.Dev.Wifi.Scan(); return null;
+        case "wifiList": return DevLib.Call("Wifi", "List");
+        case "wifiScan": DevLib.Call("Wifi", "Scan"); return null;
         case "wifiConnect": {
           var o = arg as Dictionary<string, object>;
           if (o == null) throw new ArgumentException("Invalid request");
-          return NI.Dev.Wifi.Connect(o.ContainsKey("ssid") ? o["ssid"] as string : null, o.ContainsKey("password") ? o["password"] as string : null);
+          string ssid = o.ContainsKey("ssid") ? o["ssid"] as string : null;
+          string pass = o.ContainsKey("password") ? o["password"] as string : null;
+          return DevLib.Call("Wifi", "Connect", ssid, pass);
         }
-        case "wifiForget": NI.Dev.Wifi.Forget(arg as string); return null;
-        case "wifiDisconnect": NI.Dev.Wifi.Disconnect(); return null;
-        case "audioOutputs": return NI.Dev.Outputs.List();
-        case "setAudioOutput": NI.Dev.Outputs.Set(arg as string); return null;
-        case "btList": return NI.Dev.Bluetooth.List();
+        case "wifiForget": { string ssid = arg as string; DevLib.Call("Wifi", "Forget", ssid); return null; }
+        case "wifiDisconnect": DevLib.Call("Wifi", "Disconnect"); return null;
+        case "audioOutputs": return DevLib.Call("Outputs", "List");
+        case "setAudioOutput": { string dev = arg as string; DevLib.Call("Outputs", "Set", dev); return null; }
+        case "btList": return DevLib.Call("Bluetooth", "List");
         case "trim": {
           var list = new List<int>();
           var arr = arg as object[];

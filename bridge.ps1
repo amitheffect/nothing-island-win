@@ -58,12 +58,19 @@ namespace NI {
     [PreserveSig] int s9(); [PreserveSig] int s10();
     [PreserveSig] int GetProcessId(out uint pid);
   }
-  [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorComObject { }
+  // MMDeviceEnumerator is a process-wide singleton shared with the device pickers (devices.cs). Create it by
+  // CLSID and cast to the interface; a [ComImport] wrapper class breaks with "Unable to cast ... ComObject"
+  // as soon as the pickers created it first.
+  static class AudioCom {
+    public static IMMDeviceEnumerator Enumerator() {
+      return (IMMDeviceEnumerator)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E"), true));
+    }
+  }
 
   public static class Audio {
     // flow: 0 = speakers (eRender), 1 = microphone (eCapture)
     static IAudioEndpointVolume Ep(int flow) {
-      var en = new MMDeviceEnumeratorComObject() as IMMDeviceEnumerator;
+      var en = AudioCom.Enumerator();
       IMMDevice dev = null;
       Marshal.ThrowExceptionForHR(en.GetDefaultAudioEndpoint(flow, 1, out dev));
       object o;
@@ -75,7 +82,7 @@ namespace NI {
     // Processes with an ACTIVE capture session on any microphone = apps using the mic right now.
     public static string[] MicApps() {
       var names = new System.Collections.Generic.List<string>();
-      var en = new MMDeviceEnumeratorComObject() as IMMDeviceEnumerator;
+      var en = AudioCom.Enumerator();
       IMMDeviceCollection col;
       if (en.EnumAudioEndpoints(1, 1, out col) != 0 || col == null) return names.ToArray();
       uint n; col.GetCount(out n);
@@ -111,7 +118,7 @@ namespace NI {
     public static string[] MicDebug() {
       var log = new System.Collections.Generic.List<string>();
       try {
-        var en = new MMDeviceEnumeratorComObject() as IMMDeviceEnumerator;
+        var en = AudioCom.Enumerator();
         if (en == null) { log.Add("enumerator cast failed"); return log.ToArray(); }
         IMMDeviceCollection col;
         int hr = en.EnumAudioEndpoints(1, 1, out col);
@@ -651,7 +658,7 @@ function Send-Reply($id, $ok, $data, $err) {
 }
 
 Init-Notifs
-Send-Reply 0 $true @{ ready = $true; engine = 'powershell'; notifs = $script:notifMode; media = $script:hasMedia; radios = $script:hasRadios } $null
+Send-Reply 0 $true @{ ready = $true; engine = 'powershell'; notifs = $script:notifMode; media = $script:hasMedia; radios = $script:hasRadios; devices = $script:hasDevices } $null
 
 while ($true) {
   $line = [Console]::In.ReadLine()

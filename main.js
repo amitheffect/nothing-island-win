@@ -250,41 +250,70 @@ let nativeDisabledThisRun = false;
 
 function engineDir() { return path.join(app.getPath('userData'), 'engine'); }
 
-function buildNativeEngine() {
+// The engine is two separate builds, so a compile error in the device pickers can't take down
+// everything else (issue #7):
+//   NothingIslandEngine.exe   <- bridge.cs  (media, volume, radios, brightness, ...)
+//   NothingIslandDevices.dll  <- devices.cs (Wi-Fi list, sound outputs, Bluetooth), loaded by the exe on first use
+// If only the DLL fails, the native engine still runs and just the pickers report an error.
+function runCsc(csc, args) {
   return new Promise((resolve) => {
-    try {
-      const src = path.join(__dirname, 'bridge.cs').replace('app.asar', 'app.asar.unpacked');
-      const dir = engineDir();
-      fs.mkdirSync(dir, { recursive: true });
-      const exe = path.join(dir, 'NothingIslandEngine.exe');
-      const stampFile = path.join(dir, 'build.json');
-      const devSrc = path.join(__dirname, 'devices.cs').replace('app.asar', 'app.asar.unpacked');
-      const srcHash = sha256(Buffer.concat([fs.readFileSync(src), fs.readFileSync(devSrc)]));
-      try {
-        const stamp = JSON.parse(fs.readFileSync(stampFile, 'utf8'));
-        // reuse the build only if the source is unchanged AND the exe is byte-for-byte what we built
-        if (stamp.srcHash === srcHash && fs.existsSync(exe) && sha256(fs.readFileSync(exe)) === stamp.exeHash) return resolve(exe);
-      } catch {}
-      const sysRoot = process.env.SystemRoot || 'C:\\Windows';
-      let fw = path.join(sysRoot, 'Microsoft.NET', 'Framework64', 'v4.0.30319');
-      if (!fs.existsSync(path.join(fw, 'csc.exe'))) fw = path.join(sysRoot, 'Microsoft.NET', 'Framework', 'v4.0.30319');
-      const csc = path.join(fw, 'csc.exe');
-      if (!fs.existsSync(csc)) return resolve(null);
-      const refs = ['System.Core.dll', 'System.Management.dll', 'System.Web.Extensions.dll',
-        path.join('WPF', 'UIAutomationClient.dll'), path.join('WPF', 'UIAutomationTypes.dll'), path.join('WPF', 'WindowsBase.dll')]
-        .map((r) => '/r:' + path.join(fw, r));
-      const args = ['/nologo', '/noconfig', '/target:exe', '/platform:anycpu', '/optimize+', '/warn:0',
-        '/r:' + path.join(fw, 'System.dll'), ...refs, '/out:' + exe, src, devSrc];
-      execFile(csc, args, { windowsHide: true, timeout: 90000 }, (err, stdout, stderr) => {
-        if (err || !fs.existsSync(exe)) {
-          try { fs.writeFileSync(path.join(dir, 'build-error.log'), String(stdout || '') + String(stderr || '') + String(err || '')); } catch {}
-          return resolve(null);
-        }
-        try { fs.writeFileSync(stampFile, JSON.stringify({ srcHash, exeHash: sha256(fs.readFileSync(exe)) })); } catch {}
-        resolve(exe);
-      });
-    } catch { resolve(null); }
+    execFile(csc, args, { windowsHide: true, timeout: 90000 }, (err, stdout, stderr) => {
+      resolve({ ok: !err, log: String(stdout || '') + String(stderr || '') + (err ? String(err) : '') });
+    });
   });
+}
+
+async function buildNativeEngine() {
+  try {
+    const unpacked = (f) => path.join(__dirname, f).replace('app.asar', 'app.asar.unpacked');
+    const dir = engineDir();
+    fs.mkdirSync(dir, { recursive: true });
+    const stampFile = path.join(dir, 'build.json');
+    const logFile = path.join(dir, 'build-error.log');
+    const parts = {
+      exe: { src: unpacked('bridge.cs'), out: path.join(dir, 'NothingIslandEngine.exe'), target: 'exe' },
+      dll: { src: unpacked('devices.cs'), out: path.join(dir, 'NothingIslandDevices.dll'), target: 'library' },
+    };
+    let stamp = {};
+    try { stamp = JSON.parse(fs.readFileSync(stampFile, 'utf8')) || {}; } catch {}
+    // reuse a build only if its source is unchanged AND the output is byte-for-byte what we built
+    const upToDate = (k, srcHash) => {
+      const s = stamp[k];
+      return !!(s && s.src === srcHash && fs.existsSync(parts[k].out) && sha256(fs.readFileSync(parts[k].out)) === s.out);
+    };
+
+    const sysRoot = process.env.SystemRoot || 'C:\\Windows';
+    let fw = path.join(sysRoot, 'Microsoft.NET', 'Framework64', 'v4.0.30319');
+    if (!fs.existsSync(path.join(fw, 'csc.exe'))) fw = path.join(sysRoot, 'Microsoft.NET', 'Framework', 'v4.0.30319');
+    const csc = path.join(fw, 'csc.exe');
+    const refs = ['System.dll', 'System.Core.dll', 'System.Management.dll', 'System.Web.Extensions.dll',
+      path.join('WPF', 'UIAutomationClient.dll'), path.join('WPF', 'UIAutomationTypes.dll'), path.join('WPF', 'WindowsBase.dll')]
+      .map((r) => '/r:' + path.join(fw, r));
+
+    const errors = [];
+    const next = {};
+    for (const k of ['exe', 'dll']) {
+      const p = parts[k];
+      const srcHash = sha256(fs.readFileSync(p.src));
+      if (upToDate(k, srcHash)) { next[k] = stamp[k]; continue; }
+      if (!fs.existsSync(csc)) { errors.push(`csc.exe not found in ${fw}`); break; }
+      // never let the exe load an old DLL that no longer matches devices.cs
+      try { fs.rmSync(p.out, { force: true }); } catch {}
+      const r = await runCsc(csc, ['/nologo', '/noconfig', '/target:' + p.target, '/platform:anycpu', '/optimize+', '/warn:0',
+        ...refs, '/out:' + p.out, p.src]);
+      if (r.ok && fs.existsSync(p.out)) next[k] = { src: srcHash, out: sha256(fs.readFileSync(p.out)) };
+      else errors.push(`---- ${path.basename(p.src)} -> ${path.basename(p.out)}\r\n${r.log}`);
+    }
+    try { fs.writeFileSync(stampFile, JSON.stringify(next)); } catch {}
+    try {
+      if (errors.length) fs.writeFileSync(logFile, errors.join('\r\n\r\n'));
+      else fs.rmSync(logFile, { force: true });
+    } catch {}
+    return next.exe ? parts.exe.out : null;
+  } catch (e) {
+    try { fs.writeFileSync(path.join(engineDir(), 'build-error.log'), String(e && e.stack || e)); } catch {}
+    return null;
+  }
 }
 
 async function startBridge() {
@@ -508,7 +537,7 @@ function buildTrayMenu() {
       },
     },
     { type: 'separator' },
-    { label: `Engine: ${engineInUse === 'native' ? 'Native (low memory)' : engineInUse === 'powershell' ? 'PowerShell' : '…'}`, enabled: false },
+    { label: `Engine: ${engineLabel()}`, enabled: false },
     {
       label: 'Use native engine (recommended)', type: 'checkbox', checked: settings.engine === 'native',
       click: (item) => {
@@ -526,6 +555,14 @@ function buildTrayMenu() {
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
   ]);
+}
+
+// Which engine is running, so a silent fallback is visible (issue #7).
+function engineLabel() {
+  const noPickers = bridgeInfo && bridgeInfo.devices === false ? ' — Wi-Fi/sound/Bluetooth pickers unavailable' : '';
+  if (engineInUse === 'native') return 'Native (low memory)' + noPickers;
+  if (engineInUse === 'powershell') return (settings.engine === 'native' ? 'PowerShell (fallback)' : 'PowerShell') + noPickers;
+  return '…';
 }
 
 function loginOpts() {
