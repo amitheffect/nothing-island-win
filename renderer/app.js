@@ -1644,7 +1644,7 @@
         st.local = st.local || [{ id: 'local:1', title: 'Expression Saver demo', start: d(0, 16), end: d(0, 17), local: true, allDay: false }];
         st.marks = st.marks || [];
         return { ok: true, linked: true, marks: st.marks, events: [
-          { id: 'x', title: 'Bizkit stand-up', start: d(0, 10), end: d(0, 10, 30) }, { id: 'y', title: 'Client call — BuildX', start: d(1, 15), end: d(1, 16) },
+          { id: 'x', title: 'Team stand-up', start: d(0, 10), end: d(0, 10, 30) }, { id: 'y', title: 'Client call — BuildX', start: d(1, 15), end: d(1, 16) },
           { id: 'z', title: 'Holiday', start: d(4, 0), end: d(5, 0), allDay: true }, ...st.local].filter((e) => e.end > from && e.start < to) };
       },
       async calAdd(e) { st.local.push({ ...e, id: 'local:' + Math.random(), local: true }); return { ok: true }; },
@@ -1656,7 +1656,7 @@
         switch (cmd) {
           case 'fast': return { ok: true, data: { volume: st.volume, muted: st.muted, mic: st.mic, fullscreen: false, notifs: st.notifs.splice(0), micApps: st.mic2, camApps: st.cam2,
             media: { active: true, title: 'Concierto de Aranjuez', artist: 'Jim Hall', app: 'Spotify.exe', playing: st.playing, position: st.pos, duration: 1172, hasThumb: false } } };
-          case 'slow': return { ok: true, data: { radios: { wifi: st.wifi, bluetooth: st.bt }, wifi: { ssid: 'Bizkit 5G', signal: 92 }, brightness: { supported: true, value: st.bri }, dark: st.dark } };
+          case 'slow': return { ok: true, data: { radios: { wifi: st.wifi, bluetooth: st.bt }, wifi: { ssid: 'Home 5G', signal: 92 }, brightness: { supported: true, value: st.bri }, dark: st.dark } };
           case 'setVolume': st.volume = arg; break;
           case 'setMute': st.muted = arg; break;
           case 'setMic': st.mic = arg; break;
@@ -1664,9 +1664,9 @@
           case 'setDark': st.dark = arg; break;
           case 'media': if (arg === 'toggle') st.playing = !st.playing; break;
           case 'setRadio': if (arg.kind === 'WiFi') st.wifi = arg.state; else st.bt = arg.state; break;
-          case 'wifiList': return { ok: true, data: { current: 'Bizkit 5G', networks: [
-            { ssid: 'Bizkit 5G', signal: 92, security: 'wpa2', known: true, profile: 'Bizkit 5G', connected: true },
-            { ssid: 'Bizkit Guest', signal: 71, security: 'wpa2', known: true, profile: 'Bizkit Guest', connected: false },
+          case 'wifiList': return { ok: true, data: { current: 'Home 5G', networks: [
+            { ssid: 'Home 5G', signal: 92, security: 'wpa2', known: true, profile: 'Home 5G', connected: true },
+            { ssid: 'Home Guest', signal: 71, security: 'wpa2', known: true, profile: 'Home Guest', connected: false },
             { ssid: 'Zevox Studio', signal: 58, security: 'wpa3', known: false, profile: null, connected: false },
             { ssid: 'Cafe Free WiFi', signal: 34, security: 'open', known: false, profile: null, connected: false },
             { ssid: 'Office-Corp', signal: 22, security: 'enterprise', known: false, profile: null, connected: false }] } };

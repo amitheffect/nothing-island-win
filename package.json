@@ -16,7 +16,7 @@
     "electron-builder": "^26.18.0"
   },
   "build": {
-    "appId": "in.bizkit.nothingisland",
+    "appId": "com.zevox.nothingisland",
     "productName": "Nothing Island",
     "asarUnpack": [
       "bridge.ps1",

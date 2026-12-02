@@ -828,7 +828,7 @@ const trimTimer = setInterval(trimMemory, 60000);
 
 // ------------------------------------------------------------------ lifecycle
 app.whenReady().then(() => {
-  if (process.platform === 'win32') app.setAppUserModelId('in.bizkit.nothingisland');
+  if (process.platform === 'win32') app.setAppUserModelId('com.zevox.nothingisland');
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   session.defaultSession.setPermissionCheckHandler(() => false);
   loadSettings();
