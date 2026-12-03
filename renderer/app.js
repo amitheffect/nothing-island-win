@@ -1417,7 +1417,7 @@
       `<button class="mark-btn${marked ? ' on' : ''}" id="calMark" title="Mark this day"><i></i>${marked ? 'MARKED' : 'MARK DAY'}</button></div>` +
       `<div class="dayp-list">${items || `<div class="de-empty">${cal.data.linked ? 'Nothing on this day.' : 'Nothing yet — add something below.'}</div>`}</div>` +
       `<div class="addf"><input class="ttl" id="calTtl" maxlength="80" placeholder="Add event…" spellcheck="false"/>` +
-      `<input type="time" id="calTime" value="${/^\d{2}:\d{2}$/.test(cal.lastTime || '') ? cal.lastTime : defT}"/>` +
+      `<input type="time" id="calTime"/>` +
       `<select id="calDur" title="Length"><option value="15">15 M</option><option value="30">30 M</option><option value="60" selected>1 H</option><option value="90">1.5 H</option><option value="120">2 H</option><option value="180">3 H</option><option value="all">ALL DAY</option></select>` +
       `<button class="add" id="calAdd" title="Add">${svIcon('i-plus')}</button></div><div class="addf-msg" id="calMsg"></div></div></div>`;
     const body = $('subBody');
@@ -1439,6 +1439,7 @@
     });
     const dur = $('calDur'), time = $('calTime');
     dur.value = cal.lastDur || '60';
+    time.value = /^\d{2}:\d{2}$/.test(cal.lastTime || '') ? cal.lastTime : defT; // set as a property, never through innerHTML
     const syncAllDay = () => { time.disabled = dur.value === 'all'; time.style.opacity = time.disabled ? .35 : 1; };
     dur.addEventListener('change', syncAllDay); syncAllDay();
     const add = async () => {
