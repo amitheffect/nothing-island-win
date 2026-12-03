@@ -10,6 +10,7 @@ const readline = require('readline');
 const WIN_W = 740;
 const WIN_H = 500;
 const HOTKEY = 'CommandOrControl+Alt+Space';
+const HOTKEY_LABEL = HOTKEY.replace('CommandOrControl', 'Ctrl');
 const APP_ID = 'com.zevox.nothingisland';   // = build.appId in package.json
 const LOGIN_NAME = APP_ID;                  // Run-key value name (also used by the installer)
 
@@ -20,6 +21,10 @@ let quitting = false;
 let bridgeInfo = null;
 let settings = { startAtLogin: null, style: 'island', calendarUrl: '', autoHide: true, lowMemory: true, engine: 'native', screenEvery: 1 };   // 'island' (floating) | 'notch' (docked to the top edge)
 let userHidden = false;   // hidden from the tray menu
+let hotkeyOk = true;      // false when another app already owns the shortcut
+// The stored, encrypted calendar link (base64). It is written back unchanged until a new link is
+// entered, so a link that can't be decrypted today isn't lost for good.
+let calEnc = null, calPlainOld = null, calLinkUnreadable = false;
 let autoHidden = false;   // hidden because a fullscreen app is in front
 let seq = 0;
 const pending = new Map();
@@ -70,22 +75,38 @@ function loadSettings() {
   settings.screenEvery = [0, 1, 2, 3].includes(raw.screenEvery) ? raw.screenEvery : 1;
   settings.startAtLogin = typeof raw.startAtLogin === 'boolean' ? raw.startAtLogin : null;
   settings.calendarUrl = '';
-  try {
-    if (typeof raw.calendarUrlEnc === 'string' && safeStorage.isEncryptionAvailable()) {
-      settings.calendarUrl = normaliseCalUrl(safeStorage.decryptString(Buffer.from(raw.calendarUrlEnc, 'base64')));
-    } else if (typeof raw.calendarUrl === 'string') {
-      settings.calendarUrl = normaliseCalUrl(raw.calendarUrl);   // migrate old plain-text value
-      saveSettings();
-    }
-  } catch { settings.calendarUrl = ''; }
+  calEnc = typeof raw.calendarUrlEnc === 'string' ? raw.calendarUrlEnc : null;
+  calPlainOld = !calEnc && typeof raw.calendarUrl === 'string' ? raw.calendarUrl : null;
+}
+// Decrypts the calendar link (async safeStorage API). If it can't be read, the link stays stored and
+// the calendar shows an error asking for it again, instead of meetings quietly disappearing.
+async function loadCalendarLink() {
+  if (calEnc) {
+    try {
+      if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('encryption unavailable');
+      const r = await safeStorage.decryptStringAsync(Buffer.from(calEnc, 'base64'));
+      settings.calendarUrl = normaliseCalUrl(r.result);
+      if (r.shouldReEncrypt) await setCalendarLink(settings.calendarUrl);
+    } catch { settings.calendarUrl = ''; calLinkUnreadable = true; }
+  } else if (calPlainOld) {
+    try { await setCalendarLink(normaliseCalUrl(calPlainOld)); } catch {}   // migrate an old plain-text value
+    calPlainOld = null;
+  }
+}
+async function setCalendarLink(url) {   // url is already normalised; '' removes the link
+  settings.calendarUrl = url;
+  calLinkUnreadable = false;
+  calEnc = null;
+  if (url) {
+    try { if (await safeStorage.isAsyncEncryptionAvailable()) calEnc = (await safeStorage.encryptStringAsync(url)).toString('base64'); } catch {}
+  }
+  saveSettings();
 }
 function saveSettings() {
   const out = { startAtLogin: settings.startAtLogin, style: settings.style, autoHide: settings.autoHide, lowMemory: settings.lowMemory, engine: settings.engine, screenEvery: settings.screenEvery };
   // Never write the secret link in plain text: without encryption it is simply left out (it won't
   // survive a restart), but the rest is still saved, which also removes an old plain-text copy.
-  if (settings.calendarUrl && safeStorage.isEncryptionAvailable()) {
-    out.calendarUrlEnc = safeStorage.encryptString(settings.calendarUrl).toString('base64');
-  }
+  if (calEnc) out.calendarUrlEnc = calEnc;
   try { fs.writeFileSync(settingsFile(), JSON.stringify(out, null, 2), { mode: 0o600 }); } catch {}
 }
 function sendPrefs() {
@@ -183,6 +204,10 @@ function rebuildCalState() {
     configured: !!settings.calendarUrl, ok: settings.calendarUrl ? icsOk : true,
     error: settings.calendarUrl ? icsError : null, events, hasLocal: localCal.events.length > 0, updated: now,
   };
+  if (calLinkUnreadable) {
+    calState.configured = true; calState.ok = false;
+    calState.error = 'Your saved calendar link couldn’t be read on this PC. Paste it again in Settings.';
+  }
   send('calendar', calState);
 }
 
@@ -536,7 +561,7 @@ function buildTrayMenu() {
     { label: 'Style: Island (floating)', type: 'radio', checked: settings.style === 'island', click: () => setStyle('island') },
     { label: 'Style: Notch (docked)', type: 'radio', checked: settings.style === 'notch', click: () => setStyle('notch') },
     { type: 'separator' },
-    { label: `Expand  (${HOTKEY.replace('CommandOrControl', 'Ctrl')})`, click: () => send('toggle') },
+    { label: hotkeyOk ? `Expand  (${HOTKEY_LABEL})` : `Expand  (${HOTKEY_LABEL} is used by another app)`, click: () => send('toggle') },
     {
       label: 'Show island', type: 'checkbox', checked: !userHidden,
       click: (item) => { userHidden = !item.checked; applyVisibility(); },
@@ -711,9 +736,10 @@ onTrusted('set-screen-every', (n) => {
 });
 onTrusted('set-autohide', (on) => { settings.autoHide = !!on; saveSettings(); applyVisibility(); sendPrefs(); });
 handleTrusted('set-calendar', async (url) => {
-  try { settings.calendarUrl = normaliseCalUrl(url); } catch (e) { return { ok: false, error: e.message }; }
+  let clean;
+  try { clean = normaliseCalUrl(url); } catch (e) { return { ok: false, error: e.message }; }
   icsText = ''; icsOk = false; icsError = null;      // never show the previous link's events
-  saveSettings();
+  await setCalendarLink(clean);
   await refreshCalendar();
   return { ok: calState.ok || !settings.calendarUrl, error: calState.error };
 });
@@ -869,14 +895,20 @@ app.whenReady().then(() => {
   startScreenTime();
   startBridge();
   createWindow();
-  refreshCalendar();
+  loadCalendarLink().then(refreshCalendar);
 
   tray = new Tray(trayIcon());
   tray.setToolTip('Nothing Island');
   tray.on('click', () => send('toggle'));
   tray.on('right-click', () => tray.popUpContextMenu(buildTrayMenu()));
 
-  globalShortcut.register(HOTKEY, () => send('toggle'));
+  try { hotkeyOk = globalShortcut.register(HOTKEY, () => send('toggle')); } catch { hotkeyOk = false; }
+  if (!hotkeyOk) {
+    tray.displayBalloon({
+      iconType: 'warning', title: 'Shortcut unavailable',
+      content: `${HOTKEY_LABEL} is already used by another app. Click the island or this tray icon to open it.`,
+    });
+  }
 
   screen.on('display-metrics-changed', placeWindow);
   screen.on('display-added', placeWindow);

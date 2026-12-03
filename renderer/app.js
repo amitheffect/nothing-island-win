@@ -1356,7 +1356,7 @@
   }
 
   // ---- Calendar (month view + your own events + marked days)
-  const cal = { month: null, sel: null, data: { events: [], marks: [], linked: false } };
+  const cal = { month: null, sel: null, req: 0, data: { events: [], marks: [], linked: false } };
   const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const sameDay = (a, b) => a.toDateString() === b.toDateString();
   function calGridStart(m) { const f = new Date(m.getFullYear(), m.getMonth(), 1); f.setDate(f.getDate() - ((f.getDay() + 6) % 7)); return f; }
@@ -1374,14 +1374,14 @@
     calLoad();
   }
   async function calLoad() {
-    const tk = sub.token;
+    const tk = sub.token, req = ++cal.req;       // only the newest request may draw (fast month clicks)
     const m = cal.month;
     $('subTitle').innerHTML = DM.text(m.toLocaleDateString('en-US', { month: 'short' }).toUpperCase() + ' ' + m.getFullYear(), { dot: 2.4, gap: 0.9, color: '#fff' });
     const from = calGridStart(m).getTime();
     const to = from + 42 * 86400e3 + 3 * 3600e3;            // +3 h covers a daylight-saving change
     if (api.calRange) {
       const r = await api.calRange(from, to);
-      if (sub.token !== tk) return;
+      if (sub.token !== tk || req !== cal.req) return;
       if (r && r.ok) cal.data = r;
     }
     renderCal();
@@ -1389,9 +1389,10 @@
   function eventsOn(day) {
     const s = new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
     const e = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime();
-    return cal.data.events.filter((ev) => (ev.allDay ? ev.start < e && ev.end > s : ev.start < e && ev.end > s) || (ev.start === ev.end && ev.start >= s && ev.start < e));
+    return cal.data.events.filter((ev) => (ev.start < e && ev.end > s) || (ev.start === ev.end && ev.start >= s && ev.start < e));
   }
   function renderCal() {
+    const tk = sub.token;                                  // replies that come back after the view changed are dropped
     const m = cal.month, now = new Date();
     const start = calGridStart(m);
     const marks = new Set(cal.data.marks || []);
@@ -1410,8 +1411,9 @@
     const items = list.map((e, i) => `<div class="de${e.local ? ' mine' : ''}"><span class="d"></span><span class="t">${e.allDay ? 'ALL DAY' : fmtT(e.start)}</span>` +
       `<span class="n" title="${esc(e.title)}">${esc(e.title)}</span>${e.local ? `<button class="rm" data-rm="${i}" title="Remove">${svIcon('i-x')}</button>` : '<span class="src">CAL</span>'}</div>`).join('');
     const marked = marks.has(dayKey(sel));
-    const nowH = new Date(); nowH.setMinutes(Math.ceil((nowH.getMinutes() + 1) / 15) * 15);
-    const defT = `${String(nowH.getHours() % 24).padStart(2, '0')}:${String(nowH.getMinutes() % 60).padStart(2, '0')}`;
+    // next quarter hour, but never past 23:45 (rounding up must not wrap to 00:00 of the same day)
+    const nowM = Math.min(Math.ceil((now.getHours() * 60 + now.getMinutes() + 1) / 15) * 15, 23 * 60 + 45);
+    const defT = `${String(Math.floor(nowM / 60)).padStart(2, '0')}:${String(nowM % 60).padStart(2, '0')}`;
     $('subBody').innerHTML = `<div class="cal-split"><div class="mgrid">${cells}</div>` +
       `<div class="dayp"><div class="dayp-head"><span class="dayp-title">${sel.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' }).toUpperCase()}</span>` +
       `<button class="mark-btn${marked ? ' on' : ''}" id="calMark" title="Mark this day"><i></i>${marked ? 'MARKED' : 'MARK DAY'}</button></div>` +
@@ -1421,6 +1423,8 @@
       `<select id="calDur" title="Length"><option value="15">15 M</option><option value="30">30 M</option><option value="60" selected>1 H</option><option value="90">1.5 H</option><option value="120">2 H</option><option value="180">3 H</option><option value="all">ALL DAY</option></select>` +
       `<button class="add" id="calAdd" title="Add">${svIcon('i-plus')}</button></div><div class="addf-msg" id="calMsg"></div></div></div>`;
     const body = $('subBody');
+    const live = () => sub.token === tk && $('calMsg');   // still showing this calendar?
+    const say = (t) => { if (live()) $('calMsg').textContent = t; };
     body.querySelectorAll('.mday').forEach((b) => b.addEventListener('click', () => {
       const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + +b.dataset.k);
       cal.sel = d; cal.pick = true;
@@ -1428,13 +1432,16 @@
     }));
     body.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', async () => {
       const ev = list[+b.dataset.rm];
-      if (!api.calRemove) return;
+      if (!api.calRemove || b.disabled) return;
+      b.disabled = true;
       const r = await api.calRemove(ev.id);
-      if (r && r.ok) calLoad(); else $('calMsg').textContent = ((r && r.error) || 'Couldn’t remove').toUpperCase();
+      if (!live()) return;
+      if (r && r.ok) calLoad(); else { b.disabled = false; say(((r && r.error) || 'Couldn’t remove').toUpperCase()); }
     }));
     $('calMark').addEventListener('click', async () => {
       if (!api.calMark) return;
       const r = await api.calMark(dayKey(sel), !marked);
+      if (!live()) return;
       if (r && r.ok) { cal.data.marks = r.marks; renderCal(); }
     });
     const dur = $('calDur'), time = $('calTime');
@@ -1442,9 +1449,11 @@
     time.value = /^\d{2}:\d{2}$/.test(cal.lastTime || '') ? cal.lastTime : defT; // set as a property, never through innerHTML
     const syncAllDay = () => { time.disabled = dur.value === 'all'; time.style.opacity = time.disabled ? .35 : 1; };
     dur.addEventListener('change', syncAllDay); syncAllDay();
+    let adding = false;                                    // one add at a time: Enter twice / key repeat made duplicates
     const add = async () => {
+      if (adding) return;
       const title = $('calTtl').value.trim();
-      if (!title) { $('calMsg').textContent = 'GIVE IT A NAME FIRST'; $('calTtl').focus(); return; }
+      if (!title) { say('GIVE IT A NAME FIRST'); $('calTtl').focus(); return; }
       const allDay = dur.value === 'all';
       let s, e;
       if (allDay) { s = new Date(sel.getFullYear(), sel.getMonth(), sel.getDate()).getTime(); e = new Date(sel.getFullYear(), sel.getMonth(), sel.getDate() + 1).getTime(); }
@@ -1454,14 +1463,20 @@
         e = s + +dur.value * 60000;
       }
       cal.lastTime = time.value; cal.lastDur = dur.value;
+      adding = true; $('calAdd').disabled = true;
       const r = api.calAdd ? await api.calAdd({ title, start: s, end: e, allDay }) : { ok: false, error: 'unavailable' };
-      if (r && r.ok) calLoad(); else $('calMsg').textContent = ((r && r.error) || 'Couldn’t add').toUpperCase();
+      if (!live()) return;
+      if (r && r.ok) { calLoad(); return; }                // calLoad redraws the form, which resets the guard
+      adding = false; $('calAdd').disabled = false;
+      say(((r && r.error) || 'Couldn’t add').toUpperCase());
     };
     $('calAdd').addEventListener('click', add);
     [$('calTtl'), time, dur].forEach((el) => el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') add(); if (e.key === 'Escape') el.blur(); }));
     relayout();
     if (cal.dir && !REDUCE) {
-      const k = [{ opacity: 0, transform: `translateX(${36 * cal.dir}px)`, filter: 'blur(3px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }];
+      const k = S.software                                 // no blur without the GPU (low-memory mode)
+        ? [{ opacity: 0, transform: `translateX(${36 * cal.dir}px)` }, { opacity: 1, transform: 'none' }]
+        : [{ opacity: 0, transform: `translateX(${36 * cal.dir}px)`, filter: 'blur(3px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }];
       body.querySelector('.mgrid').animate(k, { duration: 460, easing: SPRING });
       $('subTitle').animate(k, { duration: 460, easing: SPRING });
     }

@@ -80,12 +80,13 @@ Open source on GitHub: `amitheffect/nothing-island-win`. **Built by Amith / Zevo
 - Electron 45 (a supported line; take Dependabot's updates). No runtime npm dependencies.
 - `overrides` in `package.json` pin patched `tar`, `cross-spawn` and `minimatch` pulled in by
   electron-builder; `npm audit` must stay at 0. Dev tooling needs Node 22+ (tar 8).
-- Electron 45 warns that the sync `safeStorage` calls are deprecated: move to the async API before removal.
+- `safeStorage` uses the async API (`encryptStringAsync` / `decryptStringAsync`); don't reintroduce the deprecated sync calls.
+  Its key lives in `Local State` in the data folder, so a copied `settings.json` alone can't be decrypted.
 
 ## Open work (GitHub issues)
 
-Done: #3, #4, #5 (`102cdfd`), #6 security triage, #7 devices DLL, #11 open-source basics. #8 is closed on
-GitHub (check whether the hotkey warning was actually built). #23 security audit fixes. #9 installer + release
+Done: #3, #4, #5 (`102cdfd`), #6 security triage, #7 devices DLL, #8 hotkey warning, #11 open-source basics,
+#27 async safeStorage, #28 calendar view races. #23 security audit fixes. #9 installer + release
 workflow and #10 auto-start path are built; still open for #9: first tagged release, testing on clean Win 10/11 PCs,
 code signing or shipping the engine pre-compiled (SmartScreen / antivirus).
 Backlog: #12 monitor choice, #13 DDC/CI brightness, #14 Bluetooth connect, #15 macOS/Linux, #16 Lite
