@@ -189,7 +189,7 @@ function expand(ev, from, to, budget) {
 function eventsBetween(text, from, to, opts = {}) {
   const lines = String(text).replace(/\r\n?/g, '\n').replace(/\n[ \t]/g, '').split('\n');
   const raw = [];
-  let cur = null, depth = 0;
+  let cur = null, depth = 0, noUid = 0;
   for (const line of lines) {
     if (line === 'BEGIN:VEVENT') { cur = []; depth = 0; continue; }
     if (!cur) continue;
@@ -219,7 +219,7 @@ function eventsBetween(text, from, to, opts = {}) {
       const m = durP.value.match(/P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?/);
       if (m) dur = ((+m[1] || 0) * 7 * 86400 + (+m[2] || 0) * 86400 + (+m[3] || 0) * 3600 + (+m[4] || 0) * 60 + (+m[5] || 0)) * 1000;
     }
-    const uid = (get('UID') || {}).value || Math.random().toString(36);
+    const uid = (get('UID') || {}).value || '#no-uid-' + (noUid++); // unique key for events without a UID
     const rid = get('RECURRENCE-ID');
     if (rid) {
       const r = parseDate(rid.value, rid.params);

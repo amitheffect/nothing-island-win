@@ -789,9 +789,19 @@ function openNotifDb() {
     send('notif-source', notifSource);
   } catch (e) { notifDb = null; notifErr = String(e.message || e); notifSource = 'popup'; }
 }
-const decodeXml = (t) => t.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, '')
-  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
-  .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&amp;/g, '&').trim();
+// Plain text only (the renderer shows it with textContent, never as HTML). Tags are stripped until none
+// are left and any stray < or > dropped, then entities are decoded in a single pass, so nothing is decoded twice.
+const XML_ENT = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' };
+const decodeXml = (t) => {
+  let s = String(t).replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
+  for (let prev = null; prev !== s;) { prev = s; s = s.replace(/<[^<>]*>/g, ''); }
+  s = s.replace(/[<>]/g, '');
+  return s.replace(/&(?:(lt|gt|quot|apos|amp)|#(\d{1,7})|#x([0-9a-f]{1,6}));/gi, (m, name, dec, hex) => {
+    if (name) return XML_ENT[name.toLowerCase()];
+    const cp = dec ? +dec : parseInt(hex, 16);
+    return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+  }).trim();
+};
 const APP_NAMES = [[/whatsapp/i, 'WhatsApp'], [/teams/i, 'Teams'], [/outlook/i, 'Outlook'], [/chrome/i, 'Chrome'], [/msedge|edge/i, 'Edge'],
   [/brave/i, 'Brave'], [/firefox/i, 'Firefox'], [/discord/i, 'Discord'], [/telegram/i, 'Telegram'], [/slack/i, 'Slack'], [/zoom/i, 'Zoom'],
   [/instagram/i, 'Instagram'], [/spotify/i, 'Spotify'], [/mail/i, 'Mail'], [/calendar/i, 'Calendar'], [/defender|security/i, 'Security']];
